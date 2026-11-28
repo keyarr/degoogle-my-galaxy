@@ -83,7 +83,7 @@ After boot, DeGoogle checks the system state. Stock restoration requires an expl
 - Temporary mounts do not survive a full kernel reboot. DeGoogle requests userspace or framework restarts instead.
 - A `system_server` crash involving `CachedAppOptimizer.compactApp` has been observed on the tested Samsung firmware around userspace restarts. Repeated crashes can trigger Rescue Party and a full reboot.
 - Third-party stores may offer Google Play Services as an update to microG. Exclude microG packages from automatic updates.
-- Preparation may remove active GMS or Play Store updates to expose the original system APKs, and temporarily disable Play Store to prevent immediate updates.
+- Preparation may remove active GMS or Play Store updates to expose the original system APKs.
 - Runtime checks reduce uncertainty; they do not establish physical validation for every device or firmware.
 
 ## Build and test

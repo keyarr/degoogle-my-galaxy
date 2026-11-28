@@ -88,7 +88,7 @@ class BackendRunner(
 
     suspend fun finalize(): BackendCommandResult = runCommand(listOf("finalize"))
 
-    /** Remove updates de /data/app (GMS/vending) e desabilita a Play Store. */
+    /** Remove updates de /data/app (GMS/vending). */
     suspend fun cleanup(): BackendCommandResult = runCommand(listOf("cleanup"))
 
     /** Removes only known mask payloads, leaving the backup untouched. */

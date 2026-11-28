@@ -115,7 +115,6 @@
     <string name="op_backup_command_failed">Backup failed (exit %1$d): %2$s</string>
     <string name="op_restore_backup_command_failed">Backup restoration failed (exit %1$d): %2$s</string>
     <string name="op_restore_stock_command_failed">Stock restoration failed (exit %1$d): %2$s</string>
-    <string name="backend_store_disabled">Play Store disabled (prevents a GMS update).</string>
     <string name="backend_selinux_restorecon">Applying SELinux context (global namespace)…</string>
     <string name="backend_verification">Verifying masks…</string>
     <string name="backend_masked_target">Masked: %1$s</string>
@@ -125,7 +124,6 @@
     <string name="backend_gms_listing">GMS: %1$s</string>
     <string name="backend_store_listing">Play Store: %1$s</string>
     <string name="backend_cleanup_failed">Environment cleanup failed; no masks were applied.</string>
-    <string name="backend_store_disable_failed">Could not disable the Play Store.</string>
 
     <!-- Compatibility Error Messages -->
     <string name="compat_err_not_homologated">This firmware is not homologated. Enable experimental opt-in and verify all critical capabilities pass.</string>
@@ -191,7 +189,7 @@
     <string name="home_unsupported_desc">The device has root access, but its configuration does not match any supported profile. No modifications were made.\n</string>
     <string name="home_system_environment">Current setup</string>
     <string name="home_updates_detected_title">Google updates detected</string>
-    <string name="home_updates_detected_text">The active GMS/Play Store updates will be removed automatically at the beginning of preparation, returning to the stock APKs. Play Store will be temporarily disabled to prevent an immediate re-update.</string>
+    <string name="home_updates_detected_text">The active GMS/Play Store updates will be removed automatically at the beginning of preparation, returning to the stock APKs.</string>
     <string name="home_install_microg_btn">Install microG (DeGoogle)</string>
     <string name="home_choose_mode">Choose mode</string>
     <string name="home_selected_mode">Selected mode</string>

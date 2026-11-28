@@ -42,7 +42,8 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$HERE/../degoogle.sh"
+REPO_ROOT="$(cd "$HERE/.." && pwd)"
+SCRIPT="$REPO_ROOT/degoogle.sh"
 
 PASS=0
 FAIL=0
@@ -263,8 +264,11 @@ case "$1" in
             if [ "${FAKE_STORE_DISABLED:-0}" != "1" ] || { [ -n "${FAKE_STORE_ENABLED_FILE:-}" ] && [ -f "$FAKE_STORE_ENABLED_FILE" ]; }; then
                 echo "package:com.android.vending"
             fi
-        elif [ "$2" = "packages" ] && [ "$3" = "-d" ] && [ "${FAKE_PM_GMS_DISABLED:-0}" = "1" ]; then
-            echo "package:com.google.android.gms"
+        elif [ "$2" = "packages" ] && [ "$3" = "-d" ]; then
+            [ "${FAKE_PM_GMS_DISABLED:-0}" = "1" ] && echo "package:com.google.android.gms"
+            if [ "${FAKE_STORE_DISABLED:-0}" = "1" ] && { [ -z "${FAKE_STORE_ENABLED_FILE:-}" ] || [ ! -f "$FAKE_STORE_ENABLED_FILE" ]; }; then
+                echo "package:com.android.vending"
+            fi
         elif [ "$2" = "packages" ] && [ "$3" = "com.google.android.gms" ]; then
             [ "${FAKE_PM_LIST_ERROR:-0}" = "1" ] && { echo "Package Manager unavailable" >&2; exit 1; }
             [ "${PM_GMS_MISSING:-0}" = "1" ] || echo "package:com.google.android.gms"
@@ -1376,6 +1380,56 @@ else
     echo "  - zip/unzip ausentes no PATH (pulando)"
 fi
 teardown_root
+
+echo "== cenário 49: cleanup e prepare não desativam Play Store e continuam removendo updates"
+setup_root
+pm_mutations="$ROOT/pm-mutations-cleanup"
+PM_GMS_PATH="/data/app/~~gms/com.google.android.gms-1/base.apk" \
+PM_STORE_PATH="/data/app/~~store/com.android.vending-1/base.apk" \
+FAKE_PM_MUTATION_MARKER="$pm_mutations" \
+    run_script 0 "cleanup standalone remove updates sem disable-user" cleanup > "$ROOT/cleanup_only.out" || true
+grep -qx 'uninstall com.google.android.gms' "$pm_mutations" && \
+    grep -qx 'uninstall com.android.vending' "$pm_mutations" && \
+    ok "cleanup removeu updates de GMS e Play Store" || bad "cleanup não removeu updates esperados"
+! grep -q 'disable-user' "$pm_mutations" && \
+    ok "cleanup não emitiu disable-user" || bad "cleanup emitiu disable-user"
+teardown_root
+
+setup_root
+pm_mutations_microg="$ROOT/pm-mutations-microg"
+FAKE_PM_MUTATION_MARKER="$pm_mutations_microg" \
+    run_script 0 "prepare MICROG sem disable-user" prepare "$ROOT/gms.apk" "$ROOT/companion.apk" >/dev/null || true
+{ [ ! -e "$pm_mutations_microg" ] || ! grep -q 'disable-user' "$pm_mutations_microg"; } && \
+    ok "prepare MICROG não emitiu disable-user" || bad "prepare MICROG emitiu disable-user"
+teardown_root
+
+setup_root
+pm_mutations_pure="$ROOT/pm-mutations-pure"
+FAKE_PM_MUTATION_MARKER="$pm_mutations_pure" \
+    run_script 0 "prepare PURE sem disable-user" prepare --mode PURE >/dev/null || true
+{ [ ! -e "$pm_mutations_pure" ] || ! grep -q 'disable-user' "$pm_mutations_pure"; } && \
+    ok "prepare PURE não emitiu disable-user" || bad "prepare PURE emitiu disable-user"
+teardown_root
+
+echo "== cenário 50: reindex-stock recupera Play Store desativada de versão legada"
+setup_root
+run_script 0 "prepare antes do rollback de usuário legado" prepare "$ROOT/gms.apk" "$ROOT/companion.apk" >/dev/null || true
+run_script 0 "restore-stock pre-reboot para usuário legado" restore-stock >/dev/null || true
+FAKE_BOOT_COMPLETED=1 DEGOOGLE_TEST_SYSTEM_SERVER_PID=101 \
+FAKE_STORE_DISABLED=1 FAKE_STORE_ENABLED_FILE="$ROOT/store-enabled" \
+    run_script 0 "reindex-stock recupera Play Store desativada" reindex-stock > "$ROOT/legacy_store_reindex.out" || true
+[ -f "$ROOT/store-enabled" ] && \
+    grep -q 'Play Store re-enabled (com.android.vending).' "$ROOT/legacy_store_reindex.out" && \
+    grep -q '^DEGOOGLE_REINDEX_OK=1$' "$ROOT/legacy_store_reindex.out" && \
+    ok "reindex-stock reabilitou Play Store de versão legada" || bad "reindex-stock não reabilitou Play Store de versão legada"
+teardown_root
+
+echo "== paridade com asset do app"
+if cmp -s "$SCRIPT" "$REPO_ROOT/app/src/main/assets/root/degoogle.sh"; then
+    ok "degoogle.sh idêntico a app/src/main/assets/root/degoogle.sh"
+else
+    bad "degoogle.sh diverge de app/src/main/assets/root/degoogle.sh"
+fi
 
 # ---------------------------------------------------------------------------
 echo "== análise estática (shellcheck)"

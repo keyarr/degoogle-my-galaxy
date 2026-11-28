@@ -83,7 +83,7 @@ Depois do boot, o DeGoogle verifica o estado do sistema. A restauracao stock exi
 - Os mounts temporarios nao sobrevivem a um reboot completo do kernel. O DeGoogle solicita reinicios de userspace ou do framework.
 - Foi observado um crash de `system_server` envolvendo `CachedAppOptimizer.compactApp` no firmware Samsung testado, durante reinicios de userspace. Crashes repetidos podem acionar o Rescue Party e provocar um reboot completo.
 - Lojas de terceiros podem oferecer o Google Play Services como atualizacao do microG. Exclua os pacotes do microG das atualizacoes automaticas.
-- A preparacao pode remover atualizacoes ativas do GMS ou da Play Store para expor os APKs originais do sistema e desativar temporariamente a Play Store para impedir atualizacoes imediatas.
+- A preparacao pode remover atualizacoes ativas do GMS ou da Play Store para expor os APKs originais do sistema.
 - As verificacoes em runtime reduzem a incerteza; elas nao comprovam validacao fisica para todos os aparelhos ou firmwares.
 
 ## Compilacao e testes

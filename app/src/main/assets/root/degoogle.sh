@@ -2076,19 +2076,6 @@ preflight()
 # ===========================================================================
 
 NEW_MOUNTS=""
-STORE_WAS_DISABLED=0
-STORE_STATE_CAPTURED=0
-
-restore_store_if_changed()
-{
-    [ "$STORE_STATE_CAPTURED" = "1" ] || return 0
-    [ "$STORE_WAS_DISABLED" = "1" ] && return 0
-    pm enable "$STORE_PKG" >/dev/null 2>&1 || {
-        say "WARNING: could not re-enable Play Store during rollback"
-        return 1
-    }
-    return 0
-}
 
 _prep_fail()
 {
@@ -2111,13 +2098,11 @@ _prep_fail()
                 "$TARGET_STORE") rm -f "$MASK_STORE/$STORE_APK" 2>/dev/null ;;
             esac
         done
-        restore_store_if_changed
         if ! journal_state "ROLLBACK_REQUIRED" >/dev/null 2>&1; then
             say "ERROR: could not record ROLLBACK_REQUIRED in the journal."
         fi
         exit 4
     fi
-    restore_store_if_changed
     if ! journal_state "ROLLBACK_REQUIRED" >/dev/null 2>&1; then
         say "ERROR: could not record ROLLBACK_REQUIRED in the journal."
     fi
@@ -2238,8 +2223,6 @@ prepare()
     check_root
     require_lock
     NEW_MOUNTS=""
-    STORE_WAS_DISABLED=0
-    STORE_STATE_CAPTURED=0
 
     local requested_mode gms_src store_src gms_sha256 store_sha256 transaction_state existing_mode
     if [ "${1:-}" = "--mode" ]; then
@@ -2312,7 +2295,7 @@ prepare()
         fail 3 "Play Store path is unexpected (current: ${store_now:-missing}). No changes were made."
     fi
 
-    # Validate APKs before removing any update or disabling the Store.
+    # Validate APKs before removing any update.
     # A download error or invalid file must leave the environment exactly
     # as it was.
     if [ "$requested_mode" = "MICROG" ]; then
@@ -2325,17 +2308,8 @@ prepare()
         check_payload_storage "$gms_src" "$store_src" || fail 3 "not enough free space for APKs, snapshot, and masks"
     fi
 
-    if pm list packages -d 2>/dev/null | grep -q "$STORE_PKG"; then
-        STORE_WAS_DISABLED=1
-    else
-        STORE_WAS_DISABLED=0
-    fi
-    STORE_STATE_CAPTURED=1
-
-    # 1b) Remove updates from /data/app (GMS/vending) and disable Play Store.
-    #     (prevents GMS auto-updates during the flow). Idempotent.
+    # 1b) Remove updates from /data/app (GMS/vending). Idempotent.
     if ! cleanup; then
-        restore_store_if_changed
         journal_state "FAILED" >/dev/null 2>&1 || say "WARNING: could not record FAILED in the journal"
         fail 3 "environment cleanup failed. Nothing was masked."
     fi
@@ -2520,7 +2494,7 @@ finalize()
     grant_ok "$GMS_PKG" android.permission.READ_EXTERNAL_STORAGE
     grant_ok "$GMS_PKG" android.permission.WRITE_EXTERNAL_STORAGE
 
-    # Re-enable the Store (masked with Companion) if it was disabled during prepare.
+    # Ensure the Store (masked with Companion) is enabled for user 0 (also recovers legacy versions that disabled it).
     pm enable --user 0 "$STORE_PKG" >/dev/null 2>&1 || fail 4 "could not enable Companion"
     pm_package_enabled "$STORE_PKG" || fail 4 "Companion is not enabled for user 0"
 
@@ -2661,7 +2635,7 @@ restore_backup()
 }
 
 # ===========================================================================
-# cleanup — remove updates from /data/app and disable Play Store
+# cleanup — remove updates from /data/app
 # (used by prepare and as recovery for the ERROR state)
 # ===========================================================================
 
@@ -2679,13 +2653,7 @@ cleanup()
                 ;;
         esac
     done
-    # disable Play Store to prevent GMS from updating during the flow
-    if pm disable-user --user 0 "$STORE_PKG" >/dev/null 2>&1; then
-        say "  Play Store disabled (prevents GMS from updating again)."
-    else
-        say "  ERROR: could not disable Play Store."
-        return 1
-    fi
+    return 0
 }
 
 # ===========================================================================

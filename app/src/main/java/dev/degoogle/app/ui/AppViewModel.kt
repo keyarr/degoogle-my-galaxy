@@ -655,7 +655,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /**
      * Recuperação do estado ERROR com GMS/vending em /data/app: remove os
-     * updates (volta ao base) e desabilita a Play Store para evitar re-update.
+     * updates (volta ao base).
      */
     fun removeGmsUpdate() {
         if (!_ui.value.resultCurrent || _ui.value.refreshing) return
@@ -1001,9 +1001,6 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             normalized.startsWith("Solicitando soft reboot") ||
                 normalized.startsWith("Requesting userspace reboot") ->
                 return app.getString(R.string.op_soft_reboot_requesting_log)
-            normalized.startsWith("Play Store desabilitada") ||
-                normalized.startsWith("Play Store disabled") ->
-                return app.getString(R.string.backend_store_disabled)
             normalized.startsWith("[1/3] Aplicando máscaras") ||
                 normalized.startsWith("[1/3] Applying masks") ->
                 return app.getString(R.string.op_applying_masks)
@@ -1056,8 +1053,6 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 app.getString(R.string.op_soft_reboot_unsupported_log)
             normalized.startsWith("ERRO: cleanup do ambiente falhou") ->
                 app.getString(R.string.backend_cleanup_failed)
-            normalized.startsWith("não foi possível desabilitar a Play Store") ->
-                app.getString(R.string.backend_store_disable_failed)
             normalized.startsWith("AVISO:") ->
                 normalized.replaceFirst("AVISO:", "WARNING:")
             normalized.startsWith("ERRO:") ->

@@ -115,7 +115,6 @@
     <string name="op_backup_command_failed">O backup falhou (exit %1$d): %2$s</string>
     <string name="op_restore_backup_command_failed">A restauração do backup falhou (exit %1$d): %2$s</string>
     <string name="op_restore_stock_command_failed">A restauração do stock falhou (exit %1$d): %2$s</string>
-    <string name="backend_store_disabled">Play Store desabilitada (evita um novo update do GMS).</string>
     <string name="backend_selinux_restorecon">Aplicando o contexto SELinux (namespace global)…</string>
     <string name="backend_verification">Verificando as máscaras…</string>
     <string name="backend_masked_target">Mascarado: %1$s</string>
@@ -125,7 +124,6 @@
     <string name="backend_gms_listing">GMS: %1$s</string>
     <string name="backend_store_listing">Play Store: %1$s</string>
     <string name="backend_cleanup_failed">Falha na limpeza do ambiente; nenhuma máscara foi aplicada.</string>
-    <string name="backend_store_disable_failed">Não foi possível desabilitar a Play Store.</string>
 
     <!-- Mensagens de Erro de Compatibilidade -->
     <string name="compat_err_not_homologated">Este firmware não foi homologado. Ative o opt-in experimental e confirme que todas as capabilities críticas passaram.</string>
@@ -191,7 +189,7 @@
     <string name="home_unsupported_desc">O aparelho possui root, mas sua configuração não corresponde a um perfil suportado. Nenhuma modificação foi feita.\n</string>
     <string name="home_system_environment">Configuração atual</string>
     <string name="home_updates_detected_title">Updates do Google detectados</string>
-    <string name="home_updates_detected_text">Os updates ativos do GMS/Play Store serão removidos automaticamente no início da preparação, retornando aos APKs stock. A Play Store será desabilitada temporariamente para evitar um novo update imediato.</string>
+    <string name="home_updates_detected_text">Os updates ativos do GMS/Play Store serão removidos automaticamente no início da preparação, retornando aos APKs stock.</string>
     <string name="home_install_microg_btn">Instalar microG (DeGoogle)</string>
     <string name="home_choose_mode">Escolher modo</string>
     <string name="home_selected_mode">Modo selecionado</string>
