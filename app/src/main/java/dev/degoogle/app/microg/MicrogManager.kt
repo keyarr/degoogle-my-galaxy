@@ -26,6 +26,9 @@ class MicrogManager(
     var lastPostBootReason: String? = null
         private set
 
+    var lastFailureDetail: String? = null
+        private set
+
     companion object {
         private const val TAG = "DeGoogle.MicroG"
     }
@@ -42,6 +45,7 @@ class MicrogManager(
     )
 
     suspend fun prepareNewSession(): PrepareResult {
+        lastFailureDetail = null
         Log.i(TAG, "starting prepareNewSession")
         onStep(context.getString(R.string.op_querying_repo))
         // GmsCore + Companion (FakeStore) must always come from the same source; never
@@ -148,16 +152,17 @@ class MicrogManager(
     }
 
     suspend fun finalize(): Boolean {
+        lastFailureDetail = null
         onStep(context.getString(R.string.op_validating_post_boot))
         val r = backend.finalize()
         if (!r.succeeded) {
-            onStep(
-                context.getString(
-                    R.string.op_finalize_command_failed,
-                    r.exitCode,
-                    r.stderr.lineSequence().lastOrNull().orEmpty(),
-                ),
+            val detail = context.getString(
+                R.string.op_finalize_command_failed,
+                r.exitCode,
+                r.stderr.lineSequence().lastOrNull().orEmpty(),
             )
+            lastFailureDetail = detail
+            onStep(detail)
             return false
         }
         val postBoot = backend.postBootValidate()
@@ -165,31 +170,33 @@ class MicrogManager(
             val reason = postBoot.facts.postBootReason?.takeIf { it.isNotBlank() }
                 ?: postBoot.stderr.lineSequence().map(String::trim).lastOrNull(String::isNotEmpty)
             lastPostBootReason = reason
-            onStep(
-                if (reason.isNullOrBlank()) {
-                    context.getString(R.string.op_post_boot_failed)
-                } else {
-                    "${context.getString(R.string.op_post_boot_failed)}: $reason"
-                },
-            )
+            val detail = if (reason.isNullOrBlank()) {
+                context.getString(R.string.op_post_boot_failed)
+            } else {
+                "${context.getString(R.string.op_post_boot_failed)}: $reason"
+            }
+            lastFailureDetail = detail
+            onStep(detail)
             return false
         }
         lastPostBootReason = null
+        lastFailureDetail = null
         onStep(context.getString(R.string.op_post_boot_success))
         return true
     }
 
     suspend fun createBackup(): Boolean {
+        lastFailureDetail = null
         onStep(context.getString(R.string.op_creating_backup))
         val r = backend.backup()
         if (!r.succeeded) {
-            onStep(
-                context.getString(
-                    R.string.op_backup_command_failed,
-                    r.exitCode,
-                    r.stderr.lineSequence().lastOrNull().orEmpty(),
-                ),
+            val detail = context.getString(
+                R.string.op_backup_command_failed,
+                r.exitCode,
+                r.stderr.lineSequence().lastOrNull().orEmpty(),
             )
+            lastFailureDetail = detail
+            onStep(detail)
             return false
         }
         onStep(context.getString(R.string.op_backup_success))
@@ -197,16 +204,17 @@ class MicrogManager(
     }
 
     suspend fun restoreBackup(): Boolean {
+        lastFailureDetail = null
         onStep(context.getString(R.string.op_restoring_backup))
         val r = backend.restoreBackup()
         if (!r.succeeded) {
-            onStep(
-                context.getString(
-                    R.string.op_restore_backup_command_failed,
-                    r.exitCode,
-                    r.stderr.lineSequence().lastOrNull().orEmpty(),
-                ),
+            val detail = context.getString(
+                R.string.op_restore_backup_command_failed,
+                r.exitCode,
+                r.stderr.lineSequence().lastOrNull().orEmpty(),
             )
+            lastFailureDetail = detail
+            onStep(detail)
             return false
         }
         onStep(context.getString(R.string.op_restore_success))
@@ -214,16 +222,17 @@ class MicrogManager(
     }
 
     suspend fun restoreStock(wipeData: Boolean = true): Boolean {
+        lastFailureDetail = null
         onStep(context.getString(R.string.op_rollback_starting))
         val r = backend.restoreStock(wipeData)
         if (!r.succeeded) {
-            onStep(
-                context.getString(
-                    R.string.op_restore_stock_command_failed,
-                    r.exitCode,
-                    r.stderr.lineSequence().lastOrNull().orEmpty(),
-                ),
+            val detail = context.getString(
+                R.string.op_restore_stock_command_failed,
+                r.exitCode,
+                r.stderr.lineSequence().lastOrNull().orEmpty(),
             )
+            lastFailureDetail = detail
+            onStep(detail)
             return false
         }
         onStep(context.getString(R.string.op_rollback_prepared))
@@ -231,16 +240,17 @@ class MicrogManager(
     }
 
     suspend fun reindexStock(): Boolean {
+        lastFailureDetail = null
         onStep(context.getString(R.string.op_reindex_starting))
         val r = backend.reindexStock()
         if (!r.succeeded) {
-            onStep(
-                context.getString(
-                    R.string.op_reindex_failed,
-                    r.exitCode,
-                    r.stderr.lineSequence().lastOrNull().orEmpty(),
-                ),
+            val detail = context.getString(
+                R.string.op_reindex_failed,
+                r.exitCode,
+                r.stderr.lineSequence().lastOrNull().orEmpty(),
             )
+            lastFailureDetail = detail
+            onStep(detail)
             return false
         }
         onStep(context.getString(R.string.op_reindex_success))
@@ -248,6 +258,7 @@ class MicrogManager(
     }
 
     suspend fun softReboot(): Boolean {
+        lastFailureDetail = null
         onStep(context.getString(R.string.op_soft_reboot_requesting_log))
         val r = backend.softReboot()
         return r.succeeded

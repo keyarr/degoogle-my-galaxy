@@ -11,7 +11,7 @@ data class StepLog(
     val text: String,
 )
 
-enum class CheckStatus { PENDING, CONFIRMED, FAILED }
+enum class CheckStatus { PENDING, CONFIRMED, FAILED, WARNING, UNKNOWN }
 
 data class DeviceCheck(
     val id: String,
@@ -32,6 +32,15 @@ internal val INITIAL_DEVICE_CHECKS = listOf(
     "selinux_mode",
     "selinux_context",
     "signature_spoofing",
+    "system_gms_found",
+    "system_gsf_found",
+    "system_store_found",
+    "gms_maskable",
+    "gsf_maskable",
+    "store_maskable",
+    "selinux_enforcing",
+    "safe_soft_reboot",
+    "safe_restore",
     "post_boot_validation",
     "transaction_reconciliation",
     "compatibility",
@@ -58,6 +67,7 @@ data class UiState(
     val operationInProgress: Boolean = false,
     val steps: List<StepLog> = emptyList(),
     val error: String? = null,
+    val errorDetail: String? = null,
     /** true quando a primeira instalação precisa do modal de configuração. */
     val needsSetupPrompt: Boolean = false,
     /**
@@ -74,4 +84,12 @@ data class UiState(
     companion object {
         val INITIAL = UiState()
     }
+}
+
+/** Separa o resumo do erro do detalhe tecnico, sem duplicar texto. */
+internal fun resolveErrorPresentation(error: String, detail: String?): Pair<String, String?> {
+    val headline = error.substringBefore('\n').trim()
+    val inlineDetail = error.substringAfter('\n', "").takeIf { it.isNotBlank() }
+    val candidate = detail?.takeIf { it.isNotBlank() } ?: inlineDetail
+    return headline to candidate?.takeIf { it.trim() != headline }
 }

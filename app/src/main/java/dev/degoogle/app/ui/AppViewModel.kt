@@ -28,6 +28,7 @@ import dev.degoogle.app.root.BackendRunner
 import dev.degoogle.app.root.SuRootExecutor
 import dev.degoogle.app.security.SignatureSpoofingProbe
 import dev.degoogle.app.domain.Capability
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,12 +38,7 @@ import dev.degoogle.app.R
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private val CHECK_CAPABILITIES = mapOf(
-    "mount_namespace" to Capability.GLOBAL_MOUNT_NAMESPACE,
-    "bind_mount" to Capability.BIND_MOUNT,
-    "selinux_context" to Capability.SELINUX_CONTEXT_CLONABLE,
-    "signature_spoofing" to Capability.SIGNATURE_SPOOFING,
-)
+private val CHECK_CAPABILITIES = CheckResolver.CHECK_CAPABILITIES
 
 /**
  * ViewModel central. O estado da UI é sempre derivado do estado REAL do
@@ -90,6 +86,27 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private var activeOperationId: String? = null
 
+    private fun clearOperationError() = _ui.update {
+        it.copy(error = null, errorDetail = null)
+    }
+
+    private fun launchGuarded(block: suspend () -> Unit) =
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { block() }.onFailure { t ->
+                if (t is CancellationException) throw t
+                val detail = t.message?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName
+                _ui.update {
+                    it.copy(
+                        operationInProgress = false,
+                        refreshing = false,
+                        error = app.getString(R.string.error_unexpected),
+                        errorDetail = detail,
+                    )
+                }
+                appendOperationLog(false, detail)
+            }
+        }
+
     private fun updateCheckProgress(id: String, status: String) {
         val checkStatus = when (status) {
             "CONFIRMED" -> CheckStatus.CONFIRMED
@@ -123,7 +140,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
             _ui.update { it.copy(selectedMode = prefs.selectedMode.firstOrNull()) }
         }
         refresh(clearError = true)
@@ -135,19 +152,19 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
      * usuário ver o que falhou); use [clearError] = true no arranque.
      */
     fun refresh(clearError: Boolean = false) {
+        if (clearError) clearOperationError()
         _ui.update {
             it.copy(
                 refreshing = true,
                 resultCurrent = false,
                 checks = INITIAL_DEVICE_CHECKS,
-                error = if (clearError) null else it.error,
             )
         }
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
             if (!executor.isRootAvailable()) {
                 failPendingChecks()
                 _ui.update { it.copy(refreshing = false) }
-                return@launch
+                return@launchGuarded
             }
             val backend = backend ?: run {
                 failPendingChecks()
@@ -157,7 +174,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         error = app.getString(R.string.error_backend_not_installed),
                     )
                 }
-                return@launch
+                return@launchGuarded
             }
 
             val probe = backend.probe()
@@ -172,7 +189,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         ),
                     )
                 }
-                return@launch
+                return@launchGuarded
             }
             val facts = probe.facts.copy(
                 // O backend detecta módulos e emite evidência, mas a prova
@@ -188,9 +205,6 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     )
                 },
             )
-            if (probe.facts.operationMode != OperationMode.PURE) {
-                updateCheckProgress("signature_spoofing", "CONFIRMED")
-            }
             var journal = transactionJournal.read()
             val detectedState = StateDetector.detect(facts, profile = null)
             val modeConflict = journal?.let {
@@ -207,6 +221,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             var validationSucceeded = false
             var reconciliationSucceeded = true
             var postBootValidationSucceeded: Boolean? = null
+            var failureDetail: String? = null
             val pureValidationPending = journal?.let { it.operationMode == OperationMode.PURE &&
                 it.state in setOf(
                     TransactionState.PREFLIGHT_OK,
@@ -250,7 +265,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     reconciliationSucceeded = false
                     postBootValidationSucceeded = false
                     val current = journal
-                    val failureDetail = postBoot.facts.postBootReason?.takeIf { it.isNotBlank() }
+                    failureDetail = postBoot.facts.postBootReason?.takeIf { it.isNotBlank() }
                         ?: postBoot.stderr.lineSequence().map(String::trim).lastOrNull(String::isNotEmpty)
                         ?: "post-boot validation failed (exit ${postBoot.exitCode})"
                     if (current != null) {
@@ -370,30 +385,25 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 prefs.selectedMode.firstOrNull()
             }
 
-            val completedChecks = _ui.value.checks.map { check ->
-                val resolved = when (check.id) {
-                    "post_boot_validation" -> check.copy(
-                        status = if (postBootValidationSucceeded == false) CheckStatus.FAILED else CheckStatus.CONFIRMED,
-                    )
-                    "transaction_reconciliation" -> check.copy(
-                        status = if (reconciliationSucceeded) CheckStatus.CONFIRMED else CheckStatus.FAILED,
-                    )
-                    "compatibility" -> check.copy(
-                        status = if (reconciliationSucceeded) CheckStatus.CONFIRMED else CheckStatus.FAILED,
-                    )
-                    else -> if (check.status == CheckStatus.PENDING) check.copy(status = CheckStatus.FAILED) else check
-                }
-                if (resolved.status != CheckStatus.FAILED) return@map resolved
-                val result = CHECK_CAPABILITIES[check.id]?.let { facts.capabilityResults[it] }
-                resolved.copy(
-                    detail = listOfNotNull(
-                        result?.reason?.takeIf { it.isNotBlank() },
-                        result?.evidence?.takeIf { it.isNotBlank() },
-                    ).joinToString("; "),
-                )
-            }
+            val completedChecks = CheckResolver.resolveChecks(
+                checks = _ui.value.checks,
+                decision = compatibility,
+                overrides = mapOf(
+                    "post_boot_validation" to if (postBootValidationSucceeded == false) {
+                        CheckStatus.FAILED
+                    } else {
+                        CheckStatus.CONFIRMED
+                    },
+                    "transaction_reconciliation" to if (reconciliationSucceeded) {
+                        CheckStatus.CONFIRMED
+                    } else {
+                        CheckStatus.FAILED
+                    },
+                ),
+            )
             val resultCanBeCurrent = reconciliationSucceeded &&
-                completedChecks.none { it.status == CheckStatus.FAILED }
+                completedChecks.filterNot { it.id in CHECK_CAPABILITIES || it.id == "compatibility" }
+                    .none { it.status == CheckStatus.FAILED }
 
             _ui.update {
                 val resolvedError = if (validationSucceeded || stockRestored) null else it.error
@@ -414,13 +424,22 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         selectedMode = selectedMode,
                         modeDialogVisible = if (stockRestored) false else it.modeDialogVisible,
                         error = resolvedError,
+                        errorDetail = if (resolvedError == null) null else it.errorDetail ?: failureDetail,
                     )
                 } else {
                     it.copy(
                         refreshing = false,
                         resultCurrent = false,
                         checks = completedChecks,
+                        compatibility = compatibility,
                         error = it.error ?: app.getString(R.string.error_refresh_incomplete),
+                        errorDetail = if (it.error != null) {
+                            it.errorDetail ?: failureDetail
+                        } else {
+                            completedChecks.filter { check -> check.status == CheckStatus.FAILED }
+                                .joinToString("; ") { check -> "${check.id}: ${check.detail}" }
+                                .ifBlank { failureDetail }
+                        },
                     )
                 }
             }
@@ -461,12 +480,26 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 decision.compatibility == dev.degoogle.app.domain.DeviceCompatibility.SUPPORTED ->
                     app.getString(R.string.compat_err_preflight_blocked)
                 else ->
-                    app.getString(R.string.compat_err_execution_blocked, decision.compatibility.name)
+                    app.getString(
+                        R.string.compat_err_execution_blocked,
+                        decision.compatibility.name,
+                        decision.reasons.take(3).joinToString("; "),
+                    )
             }
-            _ui.update { it.copy(error = message, steps = listOf(StepLog(false, message))) }
+            val reasons = decision.reasons.take(3).joinToString("; ")
+            _ui.update {
+                it.copy(
+                    error = message,
+                    errorDetail = reasons.takeIf {
+                        decision.compatibility == dev.degoogle.app.domain.DeviceCompatibility.SUPPORTED
+                    },
+                    steps = listOf(StepLog(false, message)),
+                )
+            }
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
+            clearOperationError()
             activeOperationId = UUID.randomUUID().toString()
             transactionJournal.update(
                 operationId = operationIdForCurrentTransaction(),
@@ -479,7 +512,6 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 it.copy(
                     operationInProgress = true,
                     steps = listOf(StepLog(null, app.getString(R.string.op_preparing_env))),
-                    error = null,
                 )
             }
             val result = if (mode == OperationMode.PURE) {
@@ -529,6 +561,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         },
                     )).takeLast(MAX_OPERATION_LOG_LINES),
                     error = if (result.succeeded) null else result.message,
+                    errorDetail = null,
                 )
             }
             refresh()
@@ -542,12 +575,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         if (!_ui.value.resultCurrent || _ui.value.refreshing) return
         if (_ui.value.facts.operationMode == OperationMode.PURE) return
         val m = microg ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
+            clearOperationError()
             _ui.update {
                 it.copy(
                     operationInProgress = true,
                     steps = listOf(StepLog(null, app.getString(R.string.op_validating_post_boot))),
-                    error = null,
                 )
             }
             // Como no install do MicroG Session, restaura os dados antes dos
@@ -584,6 +617,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         !ok -> app.getString(R.string.op_finalize_failed)
                         else -> null
                     },
+                    errorDetail = if (ok) null else m.lastFailureDetail ?: detail,
                 )
             }
             refresh()
@@ -594,12 +628,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         if (!_ui.value.resultCurrent || _ui.value.refreshing) return
         if (isPureModeActive()) return
         val m = microg ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
+            clearOperationError()
             _ui.update {
                 it.copy(
                     operationInProgress = true,
                     steps = listOf(StepLog(null, app.getString(R.string.op_creating_backup))),
-                    error = null,
                 )
             }
             val ok = m.createBackup()
@@ -615,6 +649,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         },
                     )).takeLast(MAX_OPERATION_LOG_LINES),
                     error = if (ok) null else app.getString(R.string.op_backup_failed),
+                    errorDetail = if (ok) null else m.lastFailureDetail,
                 )
             }
             refresh()
@@ -626,12 +661,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         if (!_ui.value.resultCurrent || _ui.value.refreshing) return
         if (isPureModeActive()) return
         val m = microg ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
+            clearOperationError()
             _ui.update {
                 it.copy(
                     operationInProgress = true,
                     steps = listOf(StepLog(null, app.getString(R.string.op_restoring_backup))),
-                    error = null,
                 )
             }
             val ok = m.restoreBackup()
@@ -647,6 +682,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         },
                     )).takeLast(MAX_OPERATION_LOG_LINES),
                     error = if (ok) null else app.getString(R.string.op_restore_backup_failed),
+                    errorDetail = if (ok) null else m.lastFailureDetail,
                 )
             }
             refresh()
@@ -660,15 +696,16 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun removeGmsUpdate() {
         if (!_ui.value.resultCurrent || _ui.value.refreshing) return
         val b = backend ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
+            clearOperationError()
             _ui.update {
                 it.copy(
                     operationInProgress = true,
                     steps = listOf(StepLog(null, app.getString(R.string.op_removing_updates))),
-                    error = null,
                 )
             }
-            val ok = b.cleanup().succeeded
+            val res = b.cleanup()
+            val ok = res.succeeded
             _ui.update {
                 it.copy(
                     operationInProgress = false,
@@ -677,6 +714,11 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         if (ok) app.getString(R.string.op_updates_removed) else app.getString(R.string.op_updates_remove_failed),
                     )).takeLast(MAX_OPERATION_LOG_LINES),
                     error = if (ok) null else app.getString(R.string.op_updates_remove_failed),
+                    errorDetail = if (ok) null else app.getString(
+                        R.string.op_command_failed_detail,
+                        res.exitCode,
+                        res.stderr.trim().takeLast(400),
+                    ),
                 )
             }
             refresh()
@@ -686,12 +728,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun deleteBackup() {
         if (!_ui.value.resultCurrent || _ui.value.refreshing) return
         val bm = backupManager ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
+            clearOperationError()
             _ui.update {
                 it.copy(
                     operationInProgress = true,
                     steps = listOf(StepLog(null, app.getString(R.string.op_deleting_backup))),
-                    error = null,
                 )
             }
             val ok = bm.delete()
@@ -703,6 +745,11 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         if (ok) app.getString(R.string.op_backup_deleted) else app.getString(R.string.op_delete_backup_failed),
                     )).takeLast(MAX_OPERATION_LOG_LINES),
                     error = if (ok) null else app.getString(R.string.op_delete_backup_failed),
+                    errorDetail = if (ok) null else app.getString(
+                        R.string.op_command_failed_detail,
+                        bm.lastFailureExitCode,
+                        bm.lastFailureDetail.orEmpty(),
+                    ),
                 )
             }
             refresh()
@@ -713,12 +760,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun unlock() {
         if (!_ui.value.resultCurrent || _ui.value.refreshing) return
         val b = backend ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
+            clearOperationError()
             _ui.update {
                 it.copy(
                     operationInProgress = true,
                     steps = listOf(StepLog(null, app.getString(R.string.op_unlocking))),
-                    error = null,
                 )
             }
             val res = b.unlock()
@@ -731,6 +778,11 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         if (ok) app.getString(R.string.op_unlock_success) else app.getString(R.string.op_unlock_failed),
                     )).takeLast(MAX_OPERATION_LOG_LINES),
                     error = if (ok) null else app.getString(R.string.op_unlock_failed),
+                    errorDetail = if (ok) null else app.getString(
+                        R.string.op_command_failed_detail,
+                        res.exitCode,
+                        res.stderr.trim().takeLast(400),
+                    ),
                 )
             }
             refresh()
@@ -740,12 +792,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun restoreGoogle(wipeData: Boolean = true) {
         if (!_ui.value.resultCurrent || _ui.value.refreshing) return
         val m = microg ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
+            clearOperationError()
             _ui.update {
                 it.copy(
                     operationInProgress = true,
                     steps = listOf(StepLog(null, app.getString(R.string.op_rollback_starting))),
-                    error = null,
                 )
             }
             val ok = m.restoreStock(wipeData)
@@ -767,6 +819,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         if (ok) app.getString(R.string.op_rollback_prepared) else app.getString(R.string.op_rollback_failed),
                     )).takeLast(MAX_OPERATION_LOG_LINES),
                     error = if (ok) null else app.getString(R.string.op_rollback_failed),
+                    errorDetail = if (ok) null else m.lastFailureDetail,
                 )
             }
             refresh()
@@ -791,12 +844,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             current.state != DeviceState.RESTORE_PREPARED || !current.facts.stockReindexReady
         ) return
         val m = microg ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
+            clearOperationError()
             _ui.update {
                 it.copy(
                     operationInProgress = true,
                     steps = listOf(StepLog(null, app.getString(R.string.op_reindex_starting))),
-                    error = null,
                 )
             }
             val ok = m.reindexStock()
@@ -808,6 +861,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                         if (ok) app.getString(R.string.op_reindex_success) else app.getString(R.string.op_rollback_failed),
                     )).takeLast(MAX_OPERATION_LOG_LINES),
                     error = if (ok) null else app.getString(R.string.op_rollback_failed),
+                    errorDetail = if (ok) null else m.lastFailureDetail,
                 )
             }
             refresh()
@@ -822,7 +876,8 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun softReboot() {
         if (!_ui.value.resultCurrent || _ui.value.refreshing) return
         val r = reboot ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        launchGuarded {
+            clearOperationError()
             val stateBeforeReboot = _ui.value.state
             val reindexPendingBeforeReboot = _ui.value.facts.stockReindexPending
             val journalStateBeforeReboot = transactionJournal.read()?.state
@@ -830,7 +885,6 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 it.copy(
                     operationInProgress = true,
                     steps = listOf(StepLog(null, app.getString(R.string.op_soft_reboot_started_log))),
-                    error = null,
                 )
             }
             prefs.markOperationPending("finalize")
@@ -881,7 +935,8 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             if (!ok) {
                 _ui.update {
                     it.copy(
-                        error = softRebootFailureMessage(result),
+                        error = app.getString(R.string.op_soft_reboot_failed_log),
+                        errorDetail = softRebootFailureMessage(result),
                     )
                 }
             }
@@ -920,7 +975,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun clearError() = _ui.update { it.copy(error = null) }
+    fun clearError() = clearOperationError()
 
     private fun appendOperationLog(text: String) = appendOperationLog(null, text)
 

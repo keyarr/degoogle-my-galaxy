@@ -43,10 +43,12 @@ import dev.degoogle.app.domain.DeviceState
 import dev.degoogle.app.domain.OperationMode
 import dev.degoogle.app.domain.SystemFacts
 import dev.degoogle.app.ui.AppViewModel
+import dev.degoogle.app.ui.CheckResolver
 import dev.degoogle.app.ui.CheckStatus
 import dev.degoogle.app.ui.DeviceCheck
 import dev.degoogle.app.ui.Screen
 import dev.degoogle.app.ui.UiState
+import dev.degoogle.app.ui.resolveErrorPresentation
 import dev.degoogle.app.ui.components.InfoCard
 import dev.degoogle.app.ui.components.OperationLog
 import dev.degoogle.app.ui.components.StateBadge
@@ -116,10 +118,12 @@ fun HomeScreen(
                 }
             }
             CheckProgressList(ui.checks)
-            ui.error?.let { error ->
-                Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
+            ui.error?.let { ErrorLine(it, ui.errorDetail) }
             return@Column
+        }
+
+        if (ui.checks.any { it.status != CheckStatus.CONFIRMED }) {
+            CheckProgressList(ui.checks)
         }
 
         if (ui.rescuePartyNotice) {
@@ -187,7 +191,9 @@ fun HomeScreen(
             DeviceState.PREPARING -> Unit
         }
 
-        if (ui.error != null && (!ui.recoveryRequired || (ui.error != ui.recoveryMessage && ui.error != ui.recoveryDetail))) {
+        if (ui.state != DeviceState.ERROR && ui.error != null &&
+            (!ui.recoveryRequired || (ui.error != ui.recoveryMessage && ui.error != ui.recoveryDetail))
+        ) {
             val isLockError = ui.error?.contains("lock", ignoreCase = true) == true ||
                 ui.error?.contains("lockdir", ignoreCase = true) == true ||
                 ui.steps.any { it.text.contains("lockdir", ignoreCase = true) }
@@ -287,17 +293,19 @@ private fun CheckProgressList(checks: List<DeviceCheck>) {
         ) {
             checks.forEach { check ->
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    val (statusText, color) = when (check.status) {
+                        CheckStatus.PENDING -> R.string.check_pending to MaterialTheme.colorScheme.onSurfaceVariant
+                        CheckStatus.CONFIRMED -> R.string.check_confirmed to MaterialTheme.colorScheme.primary
+                        CheckStatus.FAILED -> R.string.check_failed to MaterialTheme.colorScheme.error
+                        CheckStatus.WARNING -> R.string.check_warning to MaterialTheme.colorScheme.tertiary
+                        CheckStatus.UNKNOWN -> R.string.check_unknown to MaterialTheme.colorScheme.secondary
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(stringResource(check.labelResource()), style = MaterialTheme.typography.bodySmall)
-                        val (statusText, color) = when (check.status) {
-                            CheckStatus.PENDING -> R.string.check_pending to MaterialTheme.colorScheme.onSurfaceVariant
-                            CheckStatus.CONFIRMED -> R.string.check_confirmed to MaterialTheme.colorScheme.primary
-                            CheckStatus.FAILED -> R.string.check_failed to MaterialTheme.colorScheme.error
-                        }
                         Text(
                             stringResource(statusText),
                             style = MaterialTheme.typography.labelSmall,
@@ -305,11 +313,11 @@ private fun CheckProgressList(checks: List<DeviceCheck>) {
                             color = color,
                         )
                     }
-                    if (check.status == CheckStatus.FAILED && check.detail.isNotBlank()) {
+                    if (check.status != CheckStatus.CONFIRMED && check.detail.isNotBlank()) {
                         Text(
                             text = check.detail,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
+                            color = color,
                             modifier = Modifier.padding(top = 2.dp),
                         )
                     }
@@ -332,6 +340,15 @@ private fun DeviceCheck.labelResource(): Int = when (id) {
     "selinux_mode" -> R.string.check_selinux_mode
     "selinux_context" -> R.string.check_selinux_context
     "signature_spoofing" -> R.string.check_signature_spoofing
+    "system_gms_found" -> R.string.check_system_gms_found
+    "system_gsf_found" -> R.string.check_system_gsf_found
+    "system_store_found" -> R.string.check_system_store_found
+    "gms_maskable" -> R.string.check_gms_maskable
+    "gsf_maskable" -> R.string.check_gsf_maskable
+    "store_maskable" -> R.string.check_store_maskable
+    "selinux_enforcing" -> R.string.check_selinux_enforcing
+    "safe_soft_reboot" -> R.string.check_safe_soft_reboot
+    "safe_restore" -> R.string.check_safe_restore
     "post_boot_validation" -> R.string.check_post_boot_validation
     "transaction_reconciliation" -> R.string.check_transaction_reconciliation
     else -> R.string.check_compatibility
@@ -475,6 +492,40 @@ private fun StockContent(
         }
     }
 
+    if (!ui.compatibility.canExecuteNormally) {
+        InfoCard(stringResource(R.string.home_compat_blocked_title)) {
+            val verdict = stringResource(
+                when (ui.compatibility.compatibility) {
+                    dev.degoogle.app.domain.DeviceCompatibility.SUPPORTED -> R.string.compat_supported
+                    dev.degoogle.app.domain.DeviceCompatibility.PROBABLY_SUPPORTED -> R.string.compat_probably_supported
+                    dev.degoogle.app.domain.DeviceCompatibility.REQUIRES_PROFILE -> R.string.compat_requires_profile
+                    dev.degoogle.app.domain.DeviceCompatibility.UNSAFE -> R.string.compat_unsafe
+                    dev.degoogle.app.domain.DeviceCompatibility.UNSUPPORTED -> R.string.compat_unsupported
+                },
+            )
+            Text(
+                text = stringResource(R.string.home_compat_blocked_text, verdict),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            ui.compatibility.reasons.take(3).forEach { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            Button(
+                onClick = { onNavigate(Screen.DIAGNOSTICS) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                shape = RoundedCornerShape(0.dp),
+            ) {
+                Text(stringResource(R.string.home_compat_blocked_button))
+            }
+        }
+    }
+
     if (!ui.fallbackRebootOptIn && ui.facts.rebootStrategy?.method in setOf("KSUD_SOFT_REBOOT", "ZYGOTE_RESTART")) {
         InfoCard(stringResource(R.string.home_fallback_reboot_title)) {
             Text(
@@ -526,7 +577,7 @@ private fun StockContent(
                 if (ui.selectedMode == OperationMode.PURE) R.string.home_slide_degoogle
                 else R.string.home_slide_microg,
             ),
-            enabled = !ui.operationInProgress && !ui.recoveryRequired,
+            enabled = !ui.operationInProgress && !ui.recoveryRequired && CheckResolver.canStartOperation(ui),
             onExecute = onDeGoogle,
         )
     }
@@ -847,6 +898,19 @@ private fun RestorePreparedContent(ui: UiState, vm: AppViewModel) {
 }
 
 @Composable
+private fun ErrorLine(error: String, detail: String?) {
+    val (headline, resolvedDetail) = resolveErrorPresentation(error, detail)
+    Text(
+        text = headline,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+    )
+    if (!resolvedDetail.isNullOrBlank()) {
+        TechnicalBlock(text = resolvedDetail)
+    }
+}
+
+@Composable
 private fun ErrorContent(ui: UiState, vm: AppViewModel, onNavigate: (Screen) -> Unit) {
     InfoCard(
         title = stringResource(R.string.home_error_state_title),
@@ -863,6 +927,8 @@ private fun ErrorContent(ui: UiState, vm: AppViewModel, onNavigate: (Screen) -> 
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
         )
+        ui.error?.let { ErrorLine(it, ui.errorDetail) }
+        if (ui.steps.isNotEmpty()) OperationLog(ui.steps, inProgress = false)
         val f = ui.facts
         TechnicalStatusRow(stringResource(R.string.diag_real_gms), f.gmsPath ?: stringResource(R.string.absent), Status.UNKNOWN)
         TechnicalStatusRow(stringResource(R.string.diag_real_gsf), f.gsfPath ?: stringResource(R.string.absent), Status.UNKNOWN)

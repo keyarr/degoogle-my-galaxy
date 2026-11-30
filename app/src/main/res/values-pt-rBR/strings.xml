@@ -128,10 +128,13 @@
     <!-- Mensagens de Erro de Compatibilidade -->
     <string name="compat_err_not_homologated">Este firmware não foi homologado. Ative o opt-in experimental e confirme que todas as capabilities críticas passaram.</string>
     <string name="compat_err_preflight_blocked">O preflight ainda não autorizou a operação. Atualize o diagnóstico.</string>
-    <string name="compat_err_execution_blocked">Execução bloqueada: %1$s. Consulte o diagnóstico antes de alterar o sistema.</string>
+    <string name="compat_err_execution_blocked">Execução bloqueada: %1$s. %2$s</string>
 
     <string name="error_backend_not_installed">O backend não está instalado.</string>
     <string name="error_probe_failed">Falha na verificação: %1$s</string>
+    <string name="error_unexpected">A operação falhou inesperadamente.</string>
+    <string name="op_command_failed_detail">Comando falhou (exit %1$d).\n%2$s</string>
+    <string name="diag_last_error">Último erro</string>
 
     <!-- Common / General -->
     <string name="yes">sim</string>
@@ -167,6 +170,8 @@
     <string name="check_pending">Pendente</string>
     <string name="check_confirmed">Confirmado</string>
     <string name="check_failed">Falhou</string>
+    <string name="check_warning">Aviso</string>
+    <string name="check_unknown">Desconhecido</string>
     <string name="check_root">Acesso root</string>
     <string name="check_device_properties">Propriedades do aparelho</string>
     <string name="check_transaction_snapshot">Snapshot da transação</string>
@@ -181,7 +186,19 @@
     <string name="check_signature_spoofing">Falsificação de assinatura</string>
     <string name="check_post_boot_validation">Validação após inicialização</string>
     <string name="check_transaction_reconciliation">Reconciliação da transação</string>
+    <string name="check_system_gms_found">GMS do sistema encontrado</string>
+    <string name="check_system_gsf_found">GSF do sistema encontrado</string>
+    <string name="check_system_store_found">Store do sistema encontrada</string>
+    <string name="check_gms_maskable">GMS mascarável</string>
+    <string name="check_gsf_maskable">GSF mascarável</string>
+    <string name="check_store_maskable">Store mascarável</string>
+    <string name="check_selinux_enforcing">SELinux enforcing</string>
+    <string name="check_safe_soft_reboot">Soft reboot seguro</string>
+    <string name="check_safe_restore">Restauração segura</string>
     <string name="check_compatibility">Compatibilidade</string>
+    <string name="home_compat_blocked_title">Operação bloqueada</string>
+    <string name="home_compat_blocked_text">Veredito de compatibilidade: %1$s. Consulte o diagnóstico antes de alterar o sistema.</string>
+    <string name="home_compat_blocked_button">Abrir diagnóstico</string>
     <string name="error_refresh_incomplete">A verificação do aparelho não foi reconciliada por completo. Atualize antes de usar as operações.</string>
     <string name="home_no_root_title">Root não disponível</string>
     <string name="home_no_root_desc">Este aplicativo requer acesso root e não fará nenhuma alteração sem ele.\nInstale KernelSU, Magisk ou APatch e conceda root.</string>
@@ -225,7 +242,7 @@
     <string name="home_reindex_stock_btn">Reindexar pacotes stock</string>
     <string name="home_error_state_title">Estado inconsistente</string>
     <string name="home_badge_warning">Atenção</string>
-    <string name="home_error_state_desc">O aparelho está em um estado não esperado. Nenhuma operação foi executada automaticamente.\n\nConsulte a aba de Diagnóstico para ver os detalhes.</string>
+    <string name="home_error_state_desc">O aparelho está em um estado não esperado. Nenhuma operação foi executada automaticamente.</string>
     <string name="home_btn_release_lock">Liberar bloqueio de operação pendente</string>
     <string name="home_btn_remove_update_stock">Remover update e voltar ao stock</string>
     <string name="home_clean_updates_reprobe">Limpar updates e verificar novamente</string>

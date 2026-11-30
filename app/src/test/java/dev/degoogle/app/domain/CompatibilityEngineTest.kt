@@ -150,6 +150,16 @@ class CompatibilityEngineTest {
     }
 
     @Test
+    fun `critical capability UNKNOWN gera REQUIRES_PROFILE e bloqueia`() {
+        val capabilities = allPassCapabilities().toMutableMap()
+        capabilities[Capability.SYSTEM_GMS_FOUND] = CapabilityResult.unknown("GMS não observado")
+        val decision = CompatibilityEngine.evaluate(facts(capabilities = capabilities))
+        assertEquals(CapabilityStatus.UNKNOWN, decision.matrix[Capability.SYSTEM_GMS_FOUND].status)
+        assertEquals(DeviceCompatibility.REQUIRES_PROFILE, decision.compatibility)
+        assertFalse(decision.canExecuteNormally)
+    }
+
+    @Test
     fun `falha de restore torna ambiente unsafe`() {
         val capabilities = allPassCapabilities().toMutableMap()
         capabilities[Capability.SAFE_RESTORE] = CapabilityResult.fail("fixture sem rollback")

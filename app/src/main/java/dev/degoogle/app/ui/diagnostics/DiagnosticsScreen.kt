@@ -364,6 +364,12 @@ private fun copyDiagnostics(context: Context, ui: UiState) {
     sb.appendLine("${context.getString(R.string.diag_store_path)}: ${f.storePath ?: context.getString(R.string.absent)} v${f.storeVersion ?: "?"}")
     sb.appendLine("Mounts: GMS=${f.mountGms} GSF=${f.mountGsf} Store=${f.mountStore} ${context.getString(R.string.diag_mount_gms_source)}=${f.mountGmsSource ?: "—"}")
     sb.appendLine("${context.getString(R.string.diag_backup_present)}: ${f.backupPresent} ${context.getString(R.string.diag_export_format)}=MicroG Session ${context.getString(R.string.diag_local_dir)}=/data/local/tmp/microg-backup")
+    ui.error?.takeIf { it.isNotBlank() }?.let {
+        sb.appendLine("${context.getString(R.string.diag_last_error)}: ${it.takeLast(400)}")
+    }
+    ui.errorDetail?.takeIf { it.isNotBlank() }?.let {
+        sb.appendLine("${context.getString(R.string.technical_details)}: ${it.takeLast(400)}")
+    }
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("DeGoogle Diagnostics", sb.toString()))
 }
